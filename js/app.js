@@ -1,262 +1,500 @@
-/* 前端交互层：渲染概览、题材、个股、情绪，处理筛选与表单录入交互 */
+/* 前端交互：日期复盘、题材卡片、个股标签、情绪词、热度与时间线 */
 (function (global) {
   "use strict";
 
-  const $ = function (sel) { return document.querySelector(sel); };
+  const $ = selector => document.querySelector(selector);
+
+  const NODES = [
+    { value: "退潮", hint: "防守 · 观望为主" },
+    { value: "拐点", hint: "转向 · 轻仓试错" },
+    { value: "主升", hint: "进攻 · 积极做多" },
+    { value: "分歧", hint: "博弈 · 控制仓位" }
+  ];
+  const VOL_OPTIONS = ["缩量", "放量"];
+  const TREND_OPTIONS = ["低开高走", "V型", "高开低走", "冲高回落"];
+  const MOOD_LABELS = { positive: "偏多", neutral: "中性", negative: "偏空" };
 
   const state = {
-    themeFilter: "",
-    stockThemeFilter: "",
-    moodFilter: ""
+    date: "",
+    day: null,
+    keyword: "",
+    mood: "",
+    tags: (global.SEED_DATA && global.SEED_DATA.tags) || []
   };
 
-  function esc(str) {
-    if (str === null || str === undefined) return "";
-    return String(str)
+  let tempId = -1;
+
+  function esc(value) {
+    if (value === null || value === undefined) return "";
+    return String(value)
       .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
       .replace(/"/g, "&quot;").replace(/'/g, "&#39;");
   }
 
-  function moodBadge(mood, label) {
-    return `<span class="mood-badge mood-${esc(mood)}">${esc(label || mood)}</span>`;
+  function pad(number) { return String(number).padStart(2, "0"); }
+
+  function dateString(date) {
+    return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
   }
 
-  function renderOverview() {
-    const review = AppDB.getReview();
-    const themes = AppDB.listThemes();
-    const stocks = AppDB.listStocks();
-    const sentiments = AppDB.listSentiment();
-
-    const counts = { positive: 0, neutral: 0, negative: 0 };
-    sentiments.forEach(function (s) { counts[s.mood] = (counts[s.mood] || 0) + 1; });
-
-    $("#statsGrid").innerHTML = `
-      <div class="stat"><div class="num">${themes.length}</div><div class="label">题材方向</div></div>
-      <div class="stat"><div class="num">${stocks.length}</div><div class="label">记录个股</div></div>
-      <div class="stat"><div class="num">${sentiments.length}</div><div class="label">情绪词语</div></div>
-      <div class="stat"><div class="num">${counts.positive} / ${counts.negative}</div><div class="label">偏多 / 偏空</div></div>
-    `;
-
-    if (review) {
-      $("#reviewBox").innerHTML = `
-        <div class="market-view">${esc(review.market_view || "当日市场状态")}</div>
-        <p class="review-summary">${esc(review.summary || "")}</p>
-        <p class="meta-note">复盘日期：${esc(review.record_date || "-")}${review.record_date_note ? "（" + esc(review.record_date_note) + "）" : ""}</p>
-        <p class="meta-note">原文定位：${esc(review.source_ref || "-")}</p>
-      `;
-    } else {
-      $("#reviewBox").innerHTML = `<div class="empty-state">暂无当日复盘记录。</div>`;
-    }
-
-    $("#sentimentOverview").innerHTML = `
-      <div class="theme-list">
-        <div class="sentiment-item">${moodBadge("positive", "偏多")} <strong>${counts.positive}</strong> 个情绪词</div>
-        <div class="sentiment-item">${moodBadge("neutral", "中性")} <strong>${counts.neutral}</strong> 个情绪词</div>
-        <div class="sentiment-item">${moodBadge("negative", "偏空")} <strong>${counts.negative}</strong> 个情绪词</div>
-      </div>
-    `;
+  function shiftDate(date, days) {
+    const next = new Date(date + "T00:00:00");
+    next.setDate(next.getDate() + days);
+    return dateString(next);
   }
 
-  function renderThemes() {
-    const themes = AppDB.listThemes();
-    const filtered = state.themeFilter
-      ? themes.filter(function (t) { return String(t.id) === state.themeFilter; })
-      : themes;
-
-    const list = $("#themeList");
-    if (!filtered.length) {
-      list.innerHTML = `<div class="empty-state">暂无题材记录，可在「录入」页新增题材。</div>`;
-      return;
-    }
-
-    list.innerHTML = filtered.map(function (t) {
-      const stockCount = AppDB.themeStockCount(t.id);
-      return `
-        <div class="theme-item" data-theme-id="${t.id}">
-          <div>
-            <span class="theme-name">${esc(t.name)}</span>
-            <span class="stance">${esc(t.stance || "未标注")}</span>
-          </div>
-          <p class="desc">${esc(t.description || "暂无说明")}</p>
-          <div class="foot">
-            <span>关联个股：${stockCount} 只</span>
-            <span>${esc(t.source_ref || "")}</span>
-          </div>
-        </div>`;
-    }).join("");
-
-    list.querySelectorAll(".theme-item").forEach(function (el) {
-      el.addEventListener("click", function () {
-        state.stockThemeFilter = el.dataset.themeId;
-        $("#stockThemeFilter").value = el.dataset.themeId;
-        switchView("stocks");
-      });
-    });
+  function showMessage(text, type) {
+    const box = $("#msg");
+    box.textContent = text;
+    box.className = "msg show " + (type || "ok");
+    clearTimeout(showMessage.timer);
+    showMessage.timer = setTimeout(() => box.classList.remove("show"), 1800);
   }
 
-  function fillThemeSelects() {
-    const themes = AppDB.listThemes();
-    const options = themes.map(function (t) {
-      return `<option value="${t.id}">${esc(t.name)}</option>`;
-    }).join("");
-    $("#themeFilter").innerHTML = `<option value="">全部题材</option>` + options;
-    $("#stockThemeFilter").innerHTML = `<option value="">全部题材</option>` + options;
-    $("#stockThemeSelect").innerHTML = `<option value="">（不归属题材）</option>` + options;
-    $("#themeFilter").value = state.themeFilter;
-    $("#stockThemeFilter").value = state.stockThemeFilter;
+  function normalizeStock(stock) {
+    return {
+      id: stock && stock.id ? Number(stock.id) : tempId--,
+      name: String((stock && stock.name) || "").trim(),
+      code: String((stock && stock.code) || "").trim(),
+      tags: Array.isArray(stock && stock.tags) ? stock.tags.map(String) : []
+    };
   }
 
-  function renderStocks() {
-    const stocks = AppDB.listStocks(state.stockThemeFilter || null);
-    const box = $("#stockBox");
-
-    if (!stocks.length) {
-      box.innerHTML = `<div class="empty-state">暂无个股记录。转写稿中未出现明确个股名称与代码，可在「录入」页手动添加；未核实个股请留空代码并标记未核实。</div>`;
-      return;
-    }
-
-    const themeNameById = {};
-    AppDB.listThemes().forEach(function (t) { themeNameById[t.id] = t.name; });
-
-    box.innerHTML = `
-      <table class="stock-table">
-        <thead>
-          <tr><th>名称</th><th>代码</th><th>归属题材</th><th>核实状态</th><th>备注</th></tr>
-        </thead>
-        <tbody>
-          ${stocks.map(function (s) {
-            return `<tr>
-              <td><strong>${esc(s.name)}</strong></td>
-              <td>${esc(s.code || "—")}</td>
-              <td>${esc(themeNameById[themeIdOfStock(s.id)] || "—")}</td>
-              <td><span class="verified-tag">${s.verified ? "已核实" : "未核实"}</span></td>
-              <td>${esc(s.note || "—")}</td>
-            </tr>`;
-          }).join("")}
-        </tbody>
-      </table>`;
+  function normalizeTheme(theme) {
+    return {
+      id: theme && theme.id ? Number(theme.id) : tempId--,
+      name: String((theme && theme.name) || "").trim(),
+      stance: String((theme && theme.stance) || "").trim(),
+      description: String((theme && theme.description) || "").trim(),
+      stocks: Array.isArray(theme && theme.stocks) ? theme.stocks.map(normalizeStock) : []
+    };
   }
 
-  function themeIdOfStock(stockId) {
-    const row = AppDB._queryOne(
-      "SELECT theme_id FROM theme_stock WHERE stock_id = ? LIMIT 1;", [stockId]
-    );
-    return row ? row.theme_id : null;
+  function currentDay() {
+    return state.day;
   }
 
-  function renderSentiment() {
-    const items = AppDB.listSentiment(state.moodFilter || null);
-    const list = $("#sentimentList");
-    if (!items.length) {
-      list.innerHTML = `<div class="empty-state">暂无该分类下的情绪词。</div>`;
-      return;
-    }
-    list.innerHTML = items.map(function (w) {
-      return `
-        <div class="sentiment-item">
-          <div><span class="word">${esc(w.word)}</span> ${moodBadge(w.mood, w.mood_label)}</div>
-          <p class="context">${esc(w.context || "")}</p>
-          <p class="meta-note">原文定位：${esc(w.source_ref || "")}</p>
-        </div>`;
-    }).join("");
+  function persistDay() {
+    AppDB.saveDay(state.day);
   }
 
-  function switchView(name) {
-    document.querySelectorAll("nav.tabs button").forEach(function (b) {
-      b.classList.toggle("active", b.dataset.view === name);
-    });
-    document.querySelectorAll("section.view").forEach(function (v) {
-      v.classList.toggle("active", v.id === "view-" + name);
-    });
+  function matchesKeyword(text) {
+    const keyword = state.keyword.trim().toLowerCase();
+    return !keyword || String(text || "").toLowerCase().includes(keyword);
+  }
+
+  /* ---------- 日期 ---------- */
+  function loadDay(date) {
+    state.date = date;
+    state.day = AppDB.getDay(date);
+    $("#dateInput").value = date;
     renderAll();
   }
 
+  function goDay(days) {
+    loadDay(shiftDate(state.date, days));
+  }
+
+  /* ---------- 周期节点与大盘标签 ---------- */
+  function renderNodes() {
+    const box = $("#nodeGrid");
+    box.innerHTML = "";
+    NODES.forEach(node => {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "node-btn" + (state.day.node === node.value ? " active" : "");
+      button.innerHTML = `<b>${esc(node.value)}</b><small>${esc(node.hint)}</small>`;
+      button.addEventListener("click", () => {
+        state.day.node = state.day.node === node.value ? "" : node.value;
+        persistDay();
+        renderNodes();
+        renderTimeline();
+      });
+      box.appendChild(button);
+    });
+  }
+
+  function renderTagGroup(containerId, options, selected, onToggle) {
+    const box = $(containerId);
+    box.innerHTML = "";
+    options.forEach(option => {
+      const chip = document.createElement("button");
+      chip.type = "button";
+      chip.className = "chip" + (selected.includes(option) ? " active" : "");
+      chip.textContent = option;
+      chip.addEventListener("click", () => {
+        const index = selected.indexOf(option);
+        if (index >= 0) selected.splice(index, 1);
+        else selected.push(option);
+        onToggle();
+      });
+      box.appendChild(chip);
+    });
+  }
+
+  function renderMarketTags() {
+    renderTagGroup("#volTags", VOL_OPTIONS, state.day.vol, () => { persistDay(); renderMarketTags(); });
+    renderTagGroup("#trendTags", TREND_OPTIONS, state.day.trend, () => { persistDay(); renderMarketTags(); });
+  }
+
+  /* ---------- 标签 ---------- */
+  function bindTagBox(box, stock, onChange) {
+    box.innerHTML = "";
+    stock.tags.forEach(tag => {
+      const chip = document.createElement("button");
+      chip.type = "button";
+      chip.className = "tag-chip active";
+      chip.textContent = tag + " ×";
+      chip.addEventListener("click", () => {
+        stock.tags = stock.tags.filter(item => item !== tag);
+        onChange();
+      });
+      box.appendChild(chip);
+    });
+
+    const add = document.createElement("button");
+    add.type = "button";
+    add.className = "tag-chip add";
+    add.textContent = "+ 标签";
+    add.addEventListener("click", () => {
+      const tag = prompt("输入标签名，如：龙头 / 一字 / 2b").trim();
+      if (!tag) return;
+      if (!state.tags.includes(tag)) state.tags.push(tag);
+      if (!stock.tags.includes(tag)) stock.tags.push(tag);
+      onChange();
+    });
+    box.appendChild(add);
+  }
+
+  /* ---------- 观测标的 ---------- */
+  function visibleWatchlist() {
+    return state.day.watchlist.filter(stock => matchesKeyword(stock.name) || matchesKeyword(stock.code));
+  }
+
+  function renderWatchlist() {
+    const box = $("#watchList");
+    box.innerHTML = "";
+    const rows = visibleWatchlist();
+    if (!rows.length) {
+      box.innerHTML = `<div class="empty">暂无观测标的，点击「+ 添加」录入；代码可留空，待核实后补充。</div>`;
+      return;
+    }
+
+    rows.forEach(stock => {
+      const row = document.createElement("div");
+      row.className = "stock-row";
+
+      const nameInput = document.createElement("input");
+      nameInput.placeholder = "个股名称";
+      nameInput.value = stock.name;
+      nameInput.addEventListener("input", () => { stock.name = nameInput.value; });
+      nameInput.addEventListener("blur", persistDay);
+
+      const codeInput = document.createElement("input");
+      codeInput.className = "code";
+      codeInput.placeholder = "代码";
+      codeInput.value = stock.code;
+      codeInput.addEventListener("input", () => { stock.code = codeInput.value; });
+      codeInput.addEventListener("blur", persistDay);
+
+      const tagBox = document.createElement("div");
+      tagBox.className = "tag-box";
+      bindTagBox(tagBox, stock, () => { persistDay(); renderWatchlist(); });
+
+      const remove = document.createElement("button");
+      remove.type = "button";
+      remove.className = "row-del";
+      remove.textContent = "×";
+      remove.addEventListener("click", () => {
+        state.day.watchlist = state.day.watchlist.filter(item => item.id !== stock.id);
+        persistDay();
+        renderWatchlist();
+      });
+
+      row.append(nameInput, codeInput, tagBox, remove);
+      box.appendChild(row);
+    });
+  }
+
+  /* ---------- 题材与个股 ---------- */
+  function themeVisible(theme) {
+    if (matchesKeyword(theme.name)) return true;
+    return theme.stocks.some(stock => matchesKeyword(stock.name) || matchesKeyword(stock.code));
+  }
+
+  function visibleThemeStocks(theme) {
+    return theme.stocks.filter(stock => matchesKeyword(stock.name) || matchesKeyword(stock.code));
+  }
+
+  function renderThemes() {
+    const box = $("#themeList");
+    box.innerHTML = "";
+    const themes = state.day.themes.filter(themeVisible);
+
+    if (!themes.length) {
+      box.innerHTML = `<div class="empty">没有匹配题材。点击「+ 题材」新建方向，再为它挂载个股。</div>`;
+      return;
+    }
+
+    themes.forEach(theme => {
+      const card = document.createElement("article");
+      card.className = "theme-card-item";
+
+      const header = document.createElement("div");
+      header.className = "theme-head";
+      const nameInput = document.createElement("input");
+      nameInput.className = "theme-name";
+      nameInput.placeholder = "题材名称";
+      nameInput.value = theme.name;
+      nameInput.addEventListener("input", () => { theme.name = nameInput.value; });
+      nameInput.addEventListener("blur", persistDay);
+
+      const stanceInput = document.createElement("input");
+      stanceInput.className = "theme-stance";
+      stanceInput.placeholder = "定位，如：主线 / 反弹 / 高位";
+      stanceInput.value = theme.stance || "";
+      stanceInput.addEventListener("input", () => { theme.stance = stanceInput.value; });
+      stanceInput.addEventListener("blur", persistDay);
+
+      const removeTheme = document.createElement("button");
+      removeTheme.type = "button";
+      removeTheme.className = "row-del";
+      removeTheme.textContent = "×";
+      removeTheme.addEventListener("click", () => {
+        state.day.themes = state.day.themes.filter(item => item.id !== theme.id);
+        persistDay();
+        renderThemes();
+      });
+      header.append(nameInput, stanceInput, removeTheme);
+
+      const descInput = document.createElement("textarea");
+      descInput.className = "theme-desc";
+      descInput.placeholder = "题材说明、入选理由（可选）";
+      descInput.value = theme.description || "";
+      descInput.addEventListener("input", () => { theme.description = descInput.value; });
+      descInput.addEventListener("blur", persistDay);
+
+      const stockBox = document.createElement("div");
+      stockBox.className = "theme-stocks";
+      visibleThemeStocks(theme).forEach(stock => {
+        const row = document.createElement("div");
+        row.className = "stock-row";
+
+        const nameInput = document.createElement("input");
+        nameInput.placeholder = "个股名称";
+        nameInput.value = stock.name;
+        nameInput.addEventListener("input", () => { stock.name = nameInput.value; });
+        nameInput.addEventListener("blur", persistDay);
+
+        const codeInput = document.createElement("input");
+        codeInput.className = "code";
+        codeInput.placeholder = "代码";
+        codeInput.value = stock.code;
+        codeInput.addEventListener("input", () => { stock.code = codeInput.value; });
+        codeInput.addEventListener("blur", persistDay);
+
+        const tagBox = document.createElement("div");
+        tagBox.className = "tag-box";
+        bindTagBox(tagBox, stock, () => { persistDay(); renderThemes(); });
+
+        const remove = document.createElement("button");
+        remove.type = "button";
+        remove.className = "row-del";
+        remove.textContent = "×";
+        remove.addEventListener("click", () => {
+          theme.stocks = theme.stocks.filter(item => item.id !== stock.id);
+          persistDay();
+          renderThemes();
+        });
+
+        row.append(nameInput, codeInput, tagBox, remove);
+        stockBox.appendChild(row);
+      });
+
+      const addStock = document.createElement("button");
+      addStock.type = "button";
+      addStock.className = "mini";
+      addStock.textContent = "+ 加标的";
+      addStock.addEventListener("click", () => {
+        theme.stocks.push(normalizeStock({}));
+        persistDay();
+        renderThemes();
+      });
+
+      card.append(header, descInput, stockBox, addStock);
+      box.appendChild(card);
+    });
+  }
+
+  /* ---------- 情绪词 ---------- */
+  function renderSentiment() {
+    const box = $("#sentimentList");
+    box.innerHTML = "";
+    const words = AppDB.listSentiment(state.mood || null);
+    if (!words.length) {
+      box.innerHTML = `<div class="empty">暂无情绪词。可添加周期、分歧、退潮、龙头等复盘关键词。</div>`;
+      return;
+    }
+
+    words.forEach(word => {
+      const row = document.createElement("div");
+      row.className = "sentiment-row";
+      row.innerHTML = `
+        <div class="sentiment-main">
+          <span class="sentiment-word">${esc(word.word)}</span>
+          <span class="mood-badge mood-${esc(word.mood)}">${esc(MOOD_LABELS[word.mood] || word.mood)}</span>
+        </div>
+        <p class="sentiment-context">${esc(word.context || "—")}</p>`;
+
+      const remove = document.createElement("button");
+      remove.type = "button";
+      remove.className = "row-del";
+      remove.textContent = "×";
+      remove.addEventListener("click", () => {
+        AppDB.removeSentiment(word.id);
+        renderSentiment();
+      });
+      row.appendChild(remove);
+      box.appendChild(row);
+    });
+  }
+
+  /* ---------- 热度排行 ---------- */
+  function renderHeat() {
+    const box = $("#heatList");
+    const rows = AppDB.heatRank(10);
+    if (!rows.length) {
+      box.innerHTML = `<div class="empty">保存个股后，这里会自动统计近期出现频次。</div>`;
+      return;
+    }
+    const max = Math.max(...rows.map(row => row.count), 1);
+    box.innerHTML = rows.map((row, index) => `
+      <div class="heat-row">
+        <span class="rank rk${index + 1}">${index + 1}</span>
+        <div class="heat-body">
+          <div class="heat-title">
+            <strong>${esc(row.name)}</strong>
+            <span>${esc(row.code || "代码待补")}</span>
+          </div>
+          <div class="heat-bar"><i style="width:${Math.round(row.count / max * 100)}%"></i></div>
+        </div>
+        <span class="heat-count">${row.count}</span>
+      </div>`).join("");
+  }
+
+  /* ---------- 时间线 ---------- */
+  function renderTimeline() {
+    const box = $("#timeline");
+    box.innerHTML = "";
+    const saved = {};
+    AppDB.listDays().forEach(day => { saved[day.date] = day; });
+
+    const latest = Object.keys(saved).sort().pop() || state.date;
+    const end = latest > state.date ? latest : state.date;
+    for (let offset = 29; offset >= 0; offset--) {
+      const date = shiftDate(end, -offset);
+      const day = saved[date];
+      const block = document.createElement("button");
+      block.type = "button";
+      block.className = "timeline-item" + (day ? " has-record" : "") + (day && day.node ? " node-" + esc(day.node) : "");
+      block.innerHTML = `<span class="tl-date">${esc(date.slice(5))}</span><span class="tl-node">${esc(day && day.node ? day.node : "未记录")}</span>`;
+      block.addEventListener("click", () => loadDay(date));
+      box.appendChild(block);
+    }
+  }
+
   function renderAll() {
-    fillThemeSelects();
-    renderOverview();
+    $("#noteInput").value = state.day.note || "";
+    renderNodes();
+    renderMarketTags();
+    renderWatchlist();
     renderThemes();
-    renderStocks();
     renderSentiment();
+    renderHeat();
+    renderTimeline();
   }
 
-  function bindForms() {
-    $("#themeForm").addEventListener("submit", function (e) {
-      e.preventDefault();
-      const fd = new FormData(e.target);
-      AppDB.addTheme({
-        name: fd.get("name"), stance: fd.get("stance"), description: fd.get("description")
-      });
-      e.target.reset();
-      renderAll();
-      alert("题材已保存（仅存入浏览器本地数据库）。");
+  /* ---------- 事件绑定 ---------- */
+  function bindStaticEvents() {
+    $("#prevDay").addEventListener("click", () => goDay(-1));
+    $("#nextDay").addEventListener("click", () => goDay(1));
+    $("#todayBtn").addEventListener("click", () => loadDay(dateString(new Date())));
+    $("#dateInput").addEventListener("change", event => {
+      if (event.target.value) loadDay(event.target.value);
     });
 
-    $("#stockForm").addEventListener("submit", function (e) {
-      e.preventDefault();
-      const fd = new FormData(e.target);
-      AppDB.addStock({
-        name: fd.get("name"),
-        code: fd.get("code"),
-        themeId: fd.get("themeId") || null,
-        verified: fd.get("verified") === "1",
-        note: fd.get("note")
-      });
-      e.target.reset();
-      renderAll();
-      alert("个股已保存（仅存入浏览器本地数据库）。");
+    $("#searchInput").addEventListener("input", event => {
+      state.keyword = event.target.value;
+      renderWatchlist();
+      renderThemes();
     });
 
-    $("#sentimentForm").addEventListener("submit", function (e) {
-      e.preventDefault();
-      const fd = new FormData(e.target);
-      const mood = fd.get("mood");
-      const labelMap = { positive: "偏多", neutral: "中性", negative: "偏空" };
+    $("#moodFilter").addEventListener("change", event => {
+      state.mood = event.target.value;
+      renderSentiment();
+    });
+
+    $("#noteInput").addEventListener("input", event => {
+      state.day.note = event.target.value;
+    });
+
+    $("#addWatch").addEventListener("click", () => {
+      state.day.watchlist.push(normalizeStock({}));
+      persistDay();
+      renderWatchlist();
+    });
+
+    $("#addTheme").addEventListener("click", () => {
+      state.day.themes.push(normalizeTheme({}));
+      persistDay();
+      renderThemes();
+    });
+
+    $("#saveBtn").addEventListener("click", () => {
+      state.day.watchlist = state.day.watchlist.map(normalizeStock).filter(stock => stock.name);
+      state.day.themes = state.day.themes
+        .map(normalizeTheme)
+        .map(theme => ({ ...theme, stocks: theme.stocks.filter(stock => stock.name) }))
+        .filter(theme => theme.name);
+      persistDay();
+      renderAll();
+      showMessage("复盘已保存到浏览器内 SQLite");
+    });
+
+    $("#resetBtn").addEventListener("click", () => {
+      if (!confirm("确定恢复为种子数据？当前浏览器内的手动录入将被清空。")) return;
+      AppDB.resetToSeed();
+      loadDay(dateString(new Date()));
+      showMessage("已恢复种子数据");
+    });
+
+    $("#sentimentForm").addEventListener("submit", event => {
+      event.preventDefault();
+      const form = new FormData(event.target);
+      const mood = form.get("mood");
       AppDB.addSentiment({
-        word: fd.get("word"), mood: mood, moodLabel: labelMap[mood] || mood, context: fd.get("context")
+        dayDate: state.date,
+        word: String(form.get("word") || "").trim(),
+        mood,
+        moodLabel: MOOD_LABELS[mood] || mood,
+        context: String(form.get("context") || "").trim()
       });
-      e.target.reset();
-      renderAll();
-      alert("情绪词已保存（仅存入浏览器本地数据库）。");
-    });
-
-    $("#resetBtn").addEventListener("click", function () {
-      if (confirm("确定恢复为种子数据？当前浏览器内的手动录入将被清空。")) {
-        AppDB.resetToSeed();
-        renderAll();
-        alert("已恢复种子数据。");
-      }
-    });
-  }
-
-  function bindFilters() {
-    $("#themeFilter").addEventListener("change", function () {
-      state.themeFilter = this.value; renderThemes();
-    });
-    $("#stockThemeFilter").addEventListener("change", function () {
-      state.stockThemeFilter = this.value; renderStocks();
-    });
-    $("#moodFilter").addEventListener("change", function () {
-      state.moodFilter = this.value; renderSentiment();
-    });
-  }
-
-  function bindTabs() {
-    document.querySelectorAll("nav.tabs button").forEach(function (b) {
-      b.addEventListener("click", function () { switchView(b.dataset.view); });
+      event.target.reset();
+      renderSentiment();
     });
   }
 
   async function main() {
     try {
       await AppDB.init();
-    } catch (err) {
-      document.body.innerHTML = `<div class="container" style="padding:40px;color:#d1495b;">数据库初始化失败：${esc(err.message)}<br/>请通过本地 HTTP 服务或 GitHub Pages 访问，避免 file:// 下 WASM 受限。</div>`;
+    } catch (error) {
+      document.body.innerHTML = `<div class="container fallback-error">数据库初始化失败：${esc(error.message)}<br/>请通过 HTTP 服务或 GitHub Pages 访问，避免 file:// 下 WASM 受限。</div>`;
       return;
     }
-    bindTabs();
-    bindFilters();
-    bindForms();
-    renderAll();
+
+    state.date = dateString(new Date());
+    bindStaticEvents();
+    loadDay(state.date);
   }
 
   global.addEventListener("DOMContentLoaded", main);
