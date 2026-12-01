@@ -22,6 +22,7 @@ stock-review-site/
 ├── js/app.js             # 前端渲染、筛选、表单录入交互
 ├── data/seed.js          # 种子数据（window.SEED_DATA，来自转写稿提炼）
 ├── data/evidence.md      # 种子数据提炼规则与来源说明
+├── .nojekyll             # 关闭 Jekyll 处理，保证 WASM/JS 原样托管
 └── README.md
 ```
 
@@ -64,6 +65,18 @@ python3 -m http.server 8080
 - **录入**：浏览器内新增题材、个股、情绪词；可一键恢复种子数据（清空本地改动）。
 - 响应式布局，手机端可读。
 
-## 七、免责声明
+## 七、GitHub Pages 发布
+
+源码已推送到公开仓库：https://github.com/liangafu/stock-review-site
+
+Pages 为纯静态托管，站点资源均使用相对路径，可在仓库子路径下正常访问。首次启用 Pages：
+
+1. 打开 https://github.com/liangafu/stock-review-site/settings/pages
+2. **Source** 选择 `Deploy from a branch`；**Branch** 选择 `main`，目录 `/ (root)`，点击 **Save**；
+3. 等待约 1 分钟，访问：https://liangafu.github.io/stock-review-site/
+
+> 说明：GitHub 连接器接口未提供 Pages 设置开关，上述 Settings 页需在浏览器中点击一次；代码本身已是静态就绪状态。
+
+## 八、免责声明
 
 本站所有题材、个股与情绪记录仅作个人复盘示例，**不构成任何投资建议**；股市有风险，决策需谨慎。
