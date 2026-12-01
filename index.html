@@ -1,0 +1,170 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>股票复盘 · 题材 / 个股 / 情绪记录</title>
+  <link rel="stylesheet" href="css/style.css" />
+</head>
+<body>
+  <header class="site-header">
+    <div class="container">
+      <h1>股票复盘看板</h1>
+      <p>题材方向 · 对应个股 · 当日情绪记录（浏览器内 SQLite 本地存储）</p>
+    </div>
+  </header>
+
+  <nav class="tabs" id="tabs">
+    <button data-view="overview" class="active">概览</button>
+    <button data-view="themes">题材</button>
+    <button data-view="stocks">个股</button>
+    <button data-view="sentiment">情绪</button>
+    <button data-view="add">录入</button>
+  </nav>
+
+  <main class="container">
+    <section class="view active" id="view-overview">
+      <div class="stats-grid" id="statsGrid"></div>
+      <div class="card">
+        <h2>当日复盘</h2>
+        <div id="reviewBox"></div>
+      </div>
+      <div class="card">
+        <h2>情绪分布</h2>
+        <div id="sentimentOverview"></div>
+      </div>
+    </section>
+
+    <section class="view" id="view-themes">
+      <div class="filter-bar">
+        <label>题材筛选</label>
+        <select id="themeFilter"><option value="">全部题材</option></select>
+      </div>
+      <div class="theme-list" id="themeList"></div>
+    </section>
+
+    <section class="view" id="view-stocks">
+      <div class="filter-bar">
+        <label>按题材筛选</label>
+        <select id="stockThemeFilter"><option value="">全部题材</option></select>
+      </div>
+      <div class="card">
+        <div id="stockBox"></div>
+      </div>
+    </section>
+
+    <section class="view" id="view-sentiment">
+      <div class="filter-bar">
+        <label>情绪分类</label>
+        <select id="moodFilter">
+          <option value="">全部</option>
+          <option value="positive">偏多（positive）</option>
+          <option value="neutral">中性（neutral）</option>
+          <option value="negative">偏空（negative）</option>
+        </select>
+      </div>
+      <div class="sentiment-list" id="sentimentList"></div>
+    </section>
+
+    <section class="view" id="view-add">
+      <div class="card">
+        <h2>新增题材</h2>
+        <form class="entry-form" id="themeForm">
+          <div class="row">
+            <div>
+              <label>题材名称 *</label>
+              <input type="text" name="name" required placeholder="如：人工智能" />
+            </div>
+            <div>
+              <label>观点定位（stance）</label>
+              <input type="text" name="stance" placeholder="如：主线 / 反弹 / 高位" />
+            </div>
+          </div>
+          <div>
+            <label>题材说明</label>
+            <textarea name="description" placeholder="该方向在当日复盘中的定位与说明"></textarea>
+          </div>
+          <div class="btn-row">
+            <button type="submit" class="btn btn-primary">保存题材</button>
+          </div>
+        </form>
+      </div>
+
+      <div class="card">
+        <h2>新增个股</h2>
+        <form class="entry-form" id="stockForm">
+          <div class="row">
+            <div>
+              <label>个股名称 *</label>
+              <input type="text" name="name" required placeholder="个股名称" />
+            </div>
+            <div>
+              <label>股票代码（可留空，待核实）</label>
+              <input type="text" name="code" placeholder="6 位代码，未核实可留空" />
+            </div>
+          </div>
+          <div class="row">
+            <div>
+              <label>归属题材</label>
+              <select name="themeId" id="stockThemeSelect"></select>
+            </div>
+            <div>
+              <label>核实状态</label>
+              <select name="verified">
+                <option value="0">未核实（默认）</option>
+                <option value="1">已核实</option>
+              </select>
+            </div>
+          </div>
+          <div>
+            <label>备注</label>
+            <textarea name="note" placeholder="个股备注、入选理由等"></textarea>
+          </div>
+          <div class="btn-row">
+            <button type="submit" class="btn btn-primary">保存个股</button>
+          </div>
+        </form>
+      </div>
+
+      <div class="card">
+        <h2>新增情绪词</h2>
+        <form class="entry-form" id="sentimentForm">
+          <div class="row">
+            <div>
+              <label>情绪词 *</label>
+              <input type="text" name="word" required placeholder="如：放量 / 分歧 / 退潮" />
+            </div>
+            <div>
+              <label>情绪分类</label>
+              <select name="mood">
+                <option value="positive">偏多 positive</option>
+                <option value="neutral" selected>中性 neutral</option>
+                <option value="negative">偏空 negative</option>
+              </select>
+            </div>
+          </div>
+          <div>
+            <label>上下文含义</label>
+            <textarea name="context" placeholder="该情绪词在当日复盘中的含义"></textarea>
+          </div>
+          <div class="btn-row">
+            <button type="submit" class="btn btn-primary">保存情绪词</button>
+            <button type="button" class="btn btn-ghost" id="resetBtn">恢复种子数据（清空本地改动）</button>
+          </div>
+        </form>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container">
+      <p class="disclaimer">免责声明：本站所有题材、个股与情绪记录仅作个人复盘示例，不构成任何投资建议；股市有风险，决策需谨慎。</p>
+      <p>数据来源：直播录屏转写稿提炼（详见 data/evidence.md）。数据库为浏览器内 SQL.js（WASM SQLite），持久化于浏览器 localStorage。</p>
+    </div>
+  </footer>
+
+  <script src="data/seed.js"></script>
+  <script src="js/db.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>
