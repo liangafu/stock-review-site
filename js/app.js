@@ -337,7 +337,7 @@
   }
 
   /* Local A-share suggestion list. */
-  const stockIndex = (window.A_STOCKS || []).map(([code, name, market, pinyin]) => ({ code, name, market, pinyin }));
+  const stockIndex = (window.STOCK_LIST || []).map(([code, name, market, pinyin]) => ({ code, name, market, pinyin }));
 
   function bindSuggest(container) {
     [...container.querySelectorAll('input[data-suggest="1"]')].forEach((input) => {

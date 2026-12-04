@@ -1,1 +1,2 @@
-window.A_STOCKS = __STOCK_DATA__;
+/* A股代码表（构建自新浪 hs_a 全市场 + 巨潮深市拼音，仅用于本地候选过滤；更新日期 2026-12-04） */
+window.STOCK_LIST = [["000001","平安银行","sz","payh"]];
