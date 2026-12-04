@@ -1,0 +1,1 @@
+window.A_STOCKS = __STOCK_DATA__;
