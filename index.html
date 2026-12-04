@@ -78,42 +78,46 @@
             <option value="negative">偏空</option>
           </select>
         </div>
-        <div id="moodList" class="mood-list"></div>
-        <form class="mood-form" id="moodForm">
-          <input id="moodText" placeholder="情绪词，如接力、分歧、退潮" aria-label="情绪词" />
-          <select id="moodType" aria-label="情绪分类">
+        <div id="sentimentList" class="sentiment-list"></div>
+        <form id="sentimentForm" class="inline-form">
+          <input name="word" placeholder="情绪词" required />
+          <select name="mood">
             <option value="positive">偏多</option>
-            <option value="neutral">中性</option>
+            <option value="neutral" selected>中性</option>
             <option value="negative">偏空</option>
           </select>
+          <input name="context" placeholder="上下文（可选）" />
           <button type="submit" class="btn primary">添加</button>
         </form>
       </div>
 
       <div class="card">
         <div class="panel-title">
-          <h2>热度排行</h2>
-          <span>题材 / 个股反馈强弱</span>
+          <h2>近 30 天热度</h2>
+          <span>按出现频次排序</span>
         </div>
         <div id="heatList" class="heat-list"></div>
       </div>
+    </section>
 
-      <div class="card" style="grid-column: 1 / -1;">
-        <div class="panel-title">
-          <h2>30 天时间线</h2>
-          <span>记录复盘演进与题材反馈</span>
-        </div>
-        <div id="timelineList" class="timeline-list"></div>
+    <section class="card timeline-card">
+      <div class="panel-title">
+        <h2>情绪周期时间线</h2>
+        <span>点色块切换历史日期</span>
       </div>
+      <div id="timeline" class="timeline"></div>
     </section>
   </main>
 
   <footer class="footer">
-    本页面仅用于个人复盘记录；题材、个股与情绪词不构成投资建议。
+    <p class="disclaimer">免责声明：本站所有题材、个股与情绪记录仅作个人复盘示例，不构成任何投资建议；股市有风险，决策需谨慎。</p>
+    <p>数据库为浏览器内 SQL.js（WASM SQLite），首次载入种子数据，改动保存在当前浏览器 localStorage。</p>
   </footer>
 
+  <div id="msg" class="msg"></div>
+
+  <script src="data/seed.js"></script>
   <script src="js/db.js"></script>
-  <script src="data/stocks.js"></script>
-  <script src="js/app.js"></script>
+  <script src="js/app.js?v=20261204b"></script>
 </body>
 </html>
